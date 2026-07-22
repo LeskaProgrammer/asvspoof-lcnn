@@ -229,7 +229,7 @@ class BaseTrainer:
                         epoch, self._progress(batch_idx), batch["loss"].item()
                     )
                 )
-                self.writer.add_scalar("learning rate", self._get_current_lr())
+                self.writer.add_scalar("learning_rate", self._get_current_lr())
                 self._log_scalars(self.train_metrics)
                 self._log_batch(batch_idx, batch)
                 # we don't want to reset train metrics at the start of every epoch
@@ -408,8 +408,6 @@ class BaseTrainer:
         return total_norm.item()
 
     def _get_current_lr(self):
-        if self.lr_scheduler is not None:
-            return self.lr_scheduler.get_last_lr()[0]
         return self.optimizer.param_groups[0]["lr"]
 
     def _progress(self, batch_idx):

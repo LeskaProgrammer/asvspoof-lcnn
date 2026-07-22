@@ -69,6 +69,10 @@ class ASVSpoofDataset(Dataset):
             self.num_bonafide,
         )
 
+    @property
+    def labels(self):
+        return [record["label"] for record in self._index]
+
     def __len__(self):
         return len(self._index)
 
@@ -147,6 +151,9 @@ class ASVSpoofDataset(Dataset):
                 record for record in index if record["label"] == BONAFIDE_LABEL
             ],
         }
+        if not by_label[SPOOF_LABEL] or not by_label[BONAFIDE_LABEL]:
+            raise ValueError("Balanced subset requires both spoof and bonafide samples")
+
         half = limit // 2
         selected = by_label[SPOOF_LABEL][:half] + by_label[BONAFIDE_LABEL][:half]
         selected_ids = {record["utt_id"] for record in selected}

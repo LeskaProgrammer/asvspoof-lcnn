@@ -109,6 +109,7 @@ representation: log-power spectrum
 │   ├── configs
 │   │   ├── lcnn.yaml
 │   │   ├── lcnn_onebatch.yaml
+│   │   ├── lcnn_tiny_overfit.yaml
 │   │   ├── inference.yaml
 │   │   └── ...
 │   │
@@ -259,9 +260,9 @@ paths.eval_protocol
 
 Dataset paths are supplied through Hydra command-line overrides and are not committed to the repository.
 
-## One-batch overfitting test
+## Smoke test
 
-Before full training, verify that the complete pipeline can overfit a small fixed subset.
+First, verify that the complete pipeline can run one training step.
 
 ```bash
 python train.py \
@@ -272,7 +273,22 @@ python train.py \
   trainer.override=true
 ```
 
-The one-batch configuration uses deterministic preprocessing and disables dropout. During a successful test:
+The smoke configuration runs one batch, one forward pass, one backward pass, and one optimizer step. It uses deterministic preprocessing and disables dropout.
+
+## Tiny-overfit test
+
+Before full training, verify that the model can memorize a small balanced subset.
+
+```bash
+python train.py \
+  -cn=lcnn_tiny_overfit \
+  paths.train_audio_dir="PATH_TO_LA_TRAIN_FLAC" \
+  paths.train_protocol="PATH_TO_TRAIN_PROTOCOL" \
+  writer.run_name="lcnn_tiny_overfit" \
+  trainer.override=true
+```
+
+The tiny-overfit configuration uses 32 spoof and 32 bonafide examples for 30 epochs. During a successful test:
 
 - training loss should decrease substantially;
 - training accuracy should approach `1.0`;
@@ -318,7 +334,7 @@ python train.py \
   trainer.override=true
 ```
 
-The appropriate batch size depends on the available GPU memory. The full STFT representation is large, so starting with a batch size of `2` or `4` is recommended.
+The appropriate batch size depends on the available GPU memory. Start with `dataloader.batch_size=4`, or omit the override to use the YAML default. On a T4 GPU, try `dataloader.batch_size=8` if it fits in memory.
 
 Checkpoints are saved by the template under:
 

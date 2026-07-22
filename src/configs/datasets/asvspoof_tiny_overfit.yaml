@@ -1,0 +1,29 @@
+train:
+  _target_: src.datasets.ASVSpoofDataset
+  audio_dir: ${paths.train_audio_dir}
+  protocol_path: ${paths.train_protocol}
+  sample_rate: ${audio.sample_rate}
+  n_fft: ${audio.n_fft}
+  hop_length: ${audio.hop_length}
+  num_frames: ${audio.num_frames}
+  random_crop: false
+  limit: 64
+  shuffle_index: true
+  index_seed: 42
+  balanced_subset: true
+  instance_transforms: ${transforms.instance_transforms.train}
+
+dev:
+  _target_: src.datasets.ASVSpoofDataset
+  audio_dir: ${paths.train_audio_dir}
+  protocol_path: ${paths.train_protocol}
+  sample_rate: ${audio.sample_rate}
+  n_fft: ${audio.n_fft}
+  hop_length: ${audio.hop_length}
+  num_frames: ${audio.num_frames}
+  random_crop: false
+  limit: 64
+  shuffle_index: true
+  index_seed: 42
+  balanced_subset: true
+  instance_transforms: ${transforms.instance_transforms.inference}

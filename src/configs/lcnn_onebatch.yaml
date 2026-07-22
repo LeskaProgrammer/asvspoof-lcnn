@@ -1,20 +1,21 @@
 defaults:
   - lcnn
-  - override /datasets: asvspoof_onebatch
+  - override /datasets: asvspoof_smoke
   - _self_
 
 model:
   dropout: 0.0
 
 dataloader:
-  batch_size: 32
+  batch_size: 4
   num_workers: 0
+  use_weighted_train_sampler: false
 
 trainer:
-  n_epochs: 150
+  n_epochs: 1
   epoch_len: 1
   log_step: 1
-  monitor: "min dev_loss"
-  save_period: 50
-  early_stop: 150
+  monitor: "off"
+  save_period: 5
+  early_stop: 1
   override: true
