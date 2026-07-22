@@ -1,0 +1,11 @@
+eval:
+  _target_: src.datasets.ASVSpoofDataset
+  audio_dir: ${paths.eval_audio_dir}
+  protocol_path: ${paths.eval_protocol}
+  sample_rate: ${audio.sample_rate}
+  n_fft: ${audio.n_fft}
+  hop_length: ${audio.hop_length}
+  num_frames: ${audio.num_frames}
+  random_crop: false
+  shuffle_index: false
+  instance_transforms: ${transforms.instance_transforms.inference}

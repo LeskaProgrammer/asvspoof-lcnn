@@ -1,13 +1,30 @@
 defaults:
-  - model: baseline
-  - metrics: example
-  - datasets: example_eval # we do not want to run inference on training data
-  - dataloader: example
-  - transforms: example
+  - model: lcnn
+  - metrics: asvspoof
+  - datasets: asvspoof_eval
+  - dataloader: asvspoof
+  - transforms: asvspoof
   - _self_
+
+paths:
+  eval_audio_dir: ???
+  eval_protocol: ???
+
+audio:
+  sample_rate: 16000
+  n_fft: 1724
+  win_length: 1724
+  hop_length: 130
+  num_frames: 600
+  freq_bins: 863
+  window_type: blackman
+
 inferencer:
-  device_tensors: ["data_object", "labels"] # which tensors should be on device (ex. GPU)
-  device: auto # device name or "auto"
-  save_path: "example" # any name here, can be a dataset name
+  device_tensors:
+    - audio
+    - labels
+  device: auto
   seed: 1
-  from_pretrained: "saved/model_best.pth" # path to the pretrained model
+  from_pretrained: ???
+  save_path: "predictions"
+  output_filename: "HSE_USERNAME.csv"

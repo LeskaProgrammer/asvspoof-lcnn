@@ -1,0 +1,59 @@
+defaults:
+  - model: lcnn
+  - writer: wandb
+  - metrics: asvspoof
+  - datasets: asvspoof
+  - dataloader: asvspoof
+  - transforms: asvspoof
+  - _self_
+
+paths:
+  train_audio_dir: ???
+  train_protocol: ???
+  dev_audio_dir: ???
+  dev_protocol: ???
+  eval_audio_dir: ???
+  eval_protocol: ???
+
+audio:
+  sample_rate: 16000
+  n_fft: 1724
+  win_length: 1724
+  hop_length: 130
+  num_frames: 600
+  freq_bins: 863
+  window_type: blackman
+
+optimizer:
+  _target_: torch.optim.Adam
+  lr: 3e-4
+  betas: [0.9, 0.999]
+  eps: 1e-8
+  weight_decay: 0.0
+
+lr_scheduler:
+  _target_: torch.optim.lr_scheduler.StepLR
+  step_size: 10
+  gamma: 0.5
+
+loss_function:
+  _target_: src.loss.CrossEntropyLoss
+
+trainer:
+  log_step: 50
+  n_epochs: 50
+  epoch_len: null
+  device_tensors:
+    - audio
+    - labels
+  resume_from: null
+  from_pretrained: null
+  device: auto
+  override: false
+  monitor: "min dev_EER"
+  save_period: 5
+  early_stop: 15
+  save_dir: "saved"
+  seed: 1
+  max_grad_norm: 5.0
+  skip_oom: false

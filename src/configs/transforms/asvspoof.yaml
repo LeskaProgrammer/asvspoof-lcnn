@@ -1,0 +1,23 @@
+batch_transforms:
+  train:
+    audio:
+      _target_: src.transforms.LogPowerSpectrogram
+      n_fft: ${audio.n_fft}
+      win_length: ${audio.win_length}
+      hop_length: ${audio.hop_length}
+      num_frames: ${audio.num_frames}
+      window_type: ${audio.window_type}
+      center: false
+  inference:
+    audio:
+      _target_: src.transforms.LogPowerSpectrogram
+      n_fft: ${audio.n_fft}
+      win_length: ${audio.win_length}
+      hop_length: ${audio.hop_length}
+      num_frames: ${audio.num_frames}
+      window_type: ${audio.window_type}
+      center: false
+
+instance_transforms:
+  train: null
+  inference: null

@@ -1,0 +1,5 @@
+_target_: src.model.LCNN
+input_freq_bins: ${audio.freq_bins}
+input_frames: ${audio.num_frames}
+num_classes: 2
+dropout: 0.75

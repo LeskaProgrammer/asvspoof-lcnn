@@ -1,6 +1,10 @@
+import csv
+
+import numpy as np
 import torch
 from tqdm.auto import tqdm
 
+from src.metrics.eer import compute_eer_percent
 from src.metrics.tracker import MetricTracker
 from src.trainer.base_trainer import BaseTrainer
 
@@ -59,14 +63,9 @@ class Inferencer(BaseTrainer):
         self.model = model
         self.batch_transforms = batch_transforms
 
-        # define dataloaders
         self.evaluation_dataloaders = {k: v for k, v in dataloaders.items()}
-
-        # path definition
-
         self.save_path = save_path
 
-        # define metrics
         self.metrics = metrics
         if self.metrics is not None:
             self.evaluation_metrics = MetricTracker(
@@ -74,10 +73,9 @@ class Inferencer(BaseTrainer):
                 writer=None,
             )
         else:
-            self.evaluation_metrics = None
+                self.evaluation_metrics = None
 
         if not skip_model_load:
-            # init model
             self._from_pretrained(config.inferencer.get("from_pretrained"))
 
     def run_inference(self):
@@ -94,61 +92,34 @@ class Inferencer(BaseTrainer):
             part_logs[part] = logs
         return part_logs
 
-    def process_batch(self, batch_idx, batch, metrics, part):
+    def process_batch(self, batch, metrics):
         """
-        Run batch through the model, compute metrics, and
-        save predictions to disk.
-
-        Save directory is defined by save_path in the inference
-        config and current partition.
+        Run batch through the model and compute metrics.
 
         Args:
-            batch_idx (int): the index of the current batch.
             batch (dict): dict-based batch containing the data from
                 the dataloader.
             metrics (MetricTracker): MetricTracker object that computes
                 and aggregates the metrics. The metrics depend on the type
                 of the partition (train or inference).
-            part (str): name of the partition. Used to define proper saving
-                directory.
         Returns:
             batch (dict): dict-based batch containing the data from
                 the dataloader (possibly transformed via batch transform)
                 and model outputs.
         """
         batch = self.move_batch_to_device(batch)
-        batch = self.transform_batch(batch)  # transform batch on device -- faster
+        batch = self.transform_batch(batch)
 
         outputs = self.model(**batch)
         batch.update(outputs)
 
         if metrics is not None:
+            batch_size = batch["labels"].shape[0]
             for met in self.metrics["inference"]:
-                metrics.update(met.name, met(**batch))
-
-        # Some saving logic. This is an example
-        # Use if you need to save predictions on disk
-
-        batch_size = batch["logits"].shape[0]
-        current_id = batch_idx * batch_size
-
-        for i in range(batch_size):
-            # clone because of
-            # https://github.com/pytorch/pytorch/issues/1995
-            logits = batch["logits"][i].clone()
-            label = batch["labels"][i].clone()
-            pred_label = logits.argmax(dim=-1)
-
-            output_id = current_id + i
-
-            output = {
-                "pred_label": pred_label,
-                "label": label,
-            }
-
-            if self.save_path is not None:
-                # you can use safetensors or other lib here
-                torch.save(output, self.save_path / part / f"output_{output_id}.pth")
+                value = met(**batch)
+                if isinstance(value, torch.Tensor):
+                    value = float(value.detach().cpu().item())
+                metrics.update(met.name, float(value), n=batch_size)
 
         return batch
 
@@ -166,23 +137,68 @@ class Inferencer(BaseTrainer):
         self.is_train = False
         self.model.eval()
 
-        self.evaluation_metrics.reset()
-
-        # create Save dir
+        if self.evaluation_metrics is not None:
+            self.evaluation_metrics.reset()
         if self.save_path is not None:
-            (self.save_path / part).mkdir(exist_ok=True, parents=True)
+            self.save_path.mkdir(exist_ok=True, parents=True)
+
+        all_utt_ids = []
+        all_scores = []
+        all_labels = []
 
         with torch.no_grad():
-            for batch_idx, batch in tqdm(
+            for _, batch in tqdm(
                 enumerate(dataloader),
                 desc=part,
                 total=len(dataloader),
             ):
                 batch = self.process_batch(
-                    batch_idx=batch_idx,
                     batch=batch,
-                    part=part,
                     metrics=self.evaluation_metrics,
                 )
 
-        return self.evaluation_metrics.result()
+                scores = batch["scores"].detach().float().cpu()
+                labels = batch["labels"].detach().cpu()
+                all_utt_ids.extend(batch["utt_id"])
+                all_scores.extend(scores.tolist())
+                all_labels.extend(labels.tolist())
+
+        self._validate_predictions(all_utt_ids, all_scores, dataloader)
+        logs = (
+            self.evaluation_metrics.result()
+            if self.evaluation_metrics is not None
+            else {}
+        )
+        eer_result = compute_eer_percent(np.asarray(all_scores), np.asarray(all_labels))
+        logs["EER"] = eer_result["eer"]
+        logs["EER_threshold"] = eer_result["threshold"]
+
+        if self.save_path is not None:
+            output_path = self.save_path / self.config.inferencer.output_filename
+            self._write_csv(output_path, all_utt_ids, all_scores)
+            logs["csv_path"] = str(output_path)
+
+        return logs
+
+    @staticmethod
+    def _validate_predictions(utt_ids, scores, dataloader):
+        if len(utt_ids) != len(dataloader.dataset):
+            raise RuntimeError(
+                f"Prediction count mismatch: {len(utt_ids)} vs "
+                f"{len(dataloader.dataset)}"
+            )
+        if len(set(utt_ids)) != len(utt_ids):
+            raise RuntimeError("Duplicated utterance IDs in predictions")
+        if len(scores) != len(utt_ids):
+            raise RuntimeError("Scores and utterance IDs have different lengths")
+        if not np.isfinite(np.asarray(scores, dtype=np.float64)).all():
+            raise RuntimeError("Scores contain NaN or Inf")
+
+    @staticmethod
+    def _write_csv(output_path, utt_ids, scores):
+        with output_path.open("w", newline="", encoding="utf-8") as file:
+            writer = csv.writer(file)
+            writer.writerows(
+                (utt_id, f"{float(score):.6f}")
+                for utt_id, score in zip(utt_ids, scores)
+            )
