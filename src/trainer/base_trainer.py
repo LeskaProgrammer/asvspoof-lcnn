@@ -103,11 +103,18 @@ class BaseTrainer:
         if self.monitor == "off":
             self.mnt_mode = "off"
             self.mnt_best = 0
+            self.mnt_tie_metric = None
+            self.mnt_tie_mode = "off"
+            self.mnt_tie_best = 0
         else:
             self.mnt_mode, self.mnt_metric = self.monitor.split()
             assert self.mnt_mode in ["min", "max"]
 
             self.mnt_best = inf if self.mnt_mode == "min" else -inf
+            self.mnt_tie_metric = self.cfg_trainer.get("monitor_tie_breaker")
+            self.mnt_tie_mode = self.cfg_trainer.get("monitor_tie_mode", "min")
+            assert self.mnt_tie_mode in ["min", "max"]
+            self.mnt_tie_best = inf if self.mnt_tie_mode == "min" else -inf
             self.early_stop = self.cfg_trainer.get("early_stop", inf)
             if self.early_stop <= 0:
                 self.early_stop = inf
@@ -117,12 +124,19 @@ class BaseTrainer:
 
         # define metrics
         self.metrics = metrics
-        self.train_metrics = MetricTracker(
+        self.train_window_metrics = MetricTracker(
             *self.config.writer.loss_names,
             "grad_norm",
             *[m.name for m in self.metrics["train"]],
             writer=self.writer,
         )
+        self.train_epoch_metrics = MetricTracker(
+            *self.config.writer.loss_names,
+            "grad_norm",
+            *[m.name for m in self.metrics["train"]],
+            writer=self.writer,
+        )
+        self.train_metrics = self.train_window_metrics
         self.evaluation_metrics = MetricTracker(
             *self.config.writer.loss_names,
             *[m.name for m in self.metrics["inference"]],
@@ -131,6 +145,7 @@ class BaseTrainer:
 
         # define checkpoint dir and init everything if required
 
+        self._last_completed_epoch = self.start_epoch - 1
         self.checkpoint_dir = (
             ROOT_PATH / config.trainer.save_dir / config.writer.run_name
         )
@@ -150,7 +165,10 @@ class BaseTrainer:
             self._train_process()
         except KeyboardInterrupt as e:
             self.logger.info("Saving model on keyboard interrupt")
-            self._save_checkpoint(self._last_epoch, save_best=False)
+            if self._last_completed_epoch > 0:
+                self._save_checkpoint(self._last_completed_epoch, save_best=False)
+            else:
+                self.logger.info("No completed epoch checkpoint to save.")
             raise e
 
     def _train_process(self):
@@ -165,6 +183,7 @@ class BaseTrainer:
         for epoch in range(self.start_epoch, self.epochs + 1):
             self._last_epoch = epoch
             result = self._train_epoch(epoch)
+            self._last_completed_epoch = epoch
 
             # save logged information into logs dict
             logs = {"epoch": epoch}
@@ -199,17 +218,17 @@ class BaseTrainer:
         """
         self.is_train = True
         self.model.train()
-        self.train_metrics.reset()
+        self.train_window_metrics.reset()
+        self.train_epoch_metrics.reset()
         self.writer.set_step((epoch - 1) * self.epoch_len)
         self.writer.add_scalar("epoch", epoch)
-        last_train_metrics = self.train_metrics.result()
         for batch_idx, batch in enumerate(
             tqdm(self.train_dataloader, desc="train", total=self.epoch_len)
         ):
             try:
                 batch = self.process_batch(
                     batch,
-                    metrics=self.train_metrics,
+                    metrics=(self.train_window_metrics, self.train_epoch_metrics),
                 )
             except torch.cuda.OutOfMemoryError as e:
                 if self.skip_oom:
@@ -219,7 +238,9 @@ class BaseTrainer:
                 else:
                     raise e
 
-            self.train_metrics.update("grad_norm", self._get_grad_norm())
+            grad_norm = self._get_grad_norm()
+            self.train_window_metrics.update("grad_norm", grad_norm)
+            self.train_epoch_metrics.update("grad_norm", grad_norm)
 
             # log current results
             if batch_idx % self.log_step == 0:
@@ -230,19 +251,18 @@ class BaseTrainer:
                     )
                 )
                 self.writer.add_scalar("learning_rate", self._get_current_lr())
-                self._log_scalars(self.train_metrics)
+                self._log_scalars(self.train_window_metrics, prefix="window_")
                 self._log_batch(batch_idx, batch)
-                # we don't want to reset train metrics at the start of every epoch
-                # because we are interested in recent train metrics
-                last_train_metrics = self.train_metrics.result()
-                self.train_metrics.reset()
+                self.train_window_metrics.reset()
             if batch_idx + 1 >= self.epoch_len:
                 break
 
         if self.lr_scheduler is not None:
             self.lr_scheduler.step()
 
-        logs = last_train_metrics
+        self.writer.set_step(epoch * self.epoch_len - 1)
+        self._log_scalars(self.train_epoch_metrics)
+        logs = self.train_epoch_metrics.result()
 
         # Run val/test
         for part, dataloader in self.evaluation_dataloaders.items():
@@ -304,14 +324,15 @@ class BaseTrainer:
         stop_process = False
         if self.mnt_mode != "off":
             try:
-                # check whether model performance improved or not,
-                # according to specified metric(mnt_metric)
+                current_value = logs[self.mnt_metric]
                 if self.mnt_mode == "min":
-                    improved = logs[self.mnt_metric] <= self.mnt_best
+                    improved = current_value < self.mnt_best
                 elif self.mnt_mode == "max":
-                    improved = logs[self.mnt_metric] >= self.mnt_best
+                    improved = current_value > self.mnt_best
                 else:
                     improved = False
+                if not improved and current_value == self.mnt_best:
+                    improved = self._monitor_tie_improved(logs)
             except KeyError:
                 self.logger.warning(
                     f"Warning: Metric '{self.mnt_metric}' is not found. "
@@ -322,6 +343,8 @@ class BaseTrainer:
 
             if improved:
                 self.mnt_best = logs[self.mnt_metric]
+                if self.mnt_tie_metric is not None and self.mnt_tie_metric in logs:
+                    self.mnt_tie_best = logs[self.mnt_tie_metric]
                 not_improved_count = 0
                 best = True
             else:
@@ -334,6 +357,16 @@ class BaseTrainer:
                 )
                 stop_process = True
         return best, stop_process, not_improved_count
+
+    def _monitor_tie_improved(self, logs):
+        if self.mnt_tie_metric is None or self.mnt_tie_metric not in logs:
+            return False
+        tie_value = logs[self.mnt_tie_metric]
+        if self.mnt_tie_mode == "min":
+            return tie_value < self.mnt_tie_best
+        if self.mnt_tie_mode == "max":
+            return tie_value > self.mnt_tie_best
+        return False
 
     def move_batch_to_device(self, batch):
         """
@@ -446,7 +479,7 @@ class BaseTrainer:
         """
         return NotImplementedError()
 
-    def _log_scalars(self, metric_tracker: MetricTracker):
+    def _log_scalars(self, metric_tracker: MetricTracker, prefix=""):
         """
         Wrapper around the writer 'add_scalar' to log all metrics.
 
@@ -456,7 +489,9 @@ class BaseTrainer:
         if self.writer is None:
             return
         for metric_name in metric_tracker.keys():
-            self.writer.add_scalar(f"{metric_name}", metric_tracker.avg(metric_name))
+            self.writer.add_scalar(
+                f"{prefix}{metric_name}", metric_tracker.avg(metric_name)
+            )
 
     def _save_checkpoint(self, epoch, save_best=False, only_best=False):
         """
@@ -481,6 +516,7 @@ class BaseTrainer:
                 else None
             ),
             "monitor_best": self.mnt_best,
+            "monitor_tie_best": self.mnt_tie_best,
             "config": self.config,
         }
         filename = str(self.checkpoint_dir / f"checkpoint-epoch{epoch}.pth")
@@ -512,7 +548,9 @@ class BaseTrainer:
         self.logger.info(f"Loading checkpoint: {resume_path} ...")
         checkpoint = self._load_checkpoint(resume_path)
         self.start_epoch = checkpoint["epoch"] + 1
+        self._last_completed_epoch = checkpoint["epoch"]
         self.mnt_best = checkpoint["monitor_best"]
+        self.mnt_tie_best = checkpoint.get("monitor_tie_best", self.mnt_tie_best)
 
         # load architecture params from checkpoint.
         if checkpoint["config"]["model"] != self.config["model"]:

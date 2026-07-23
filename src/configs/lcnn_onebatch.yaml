@@ -11,6 +11,9 @@ dataloader:
   num_workers: 0
   use_weighted_train_sampler: false
 
+writer:
+  run_name: "lcnn_smoke"
+
 trainer:
   n_epochs: 1
   epoch_len: 1

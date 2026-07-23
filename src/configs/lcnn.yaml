@@ -41,7 +41,7 @@ loss_function:
 
 trainer:
   log_step: 50
-  n_epochs: 50
+  n_epochs: 20
   epoch_len: null
   device_tensors:
     - audio
@@ -51,8 +51,10 @@ trainer:
   device: auto
   override: false
   monitor: "min dev_EER"
+  monitor_tie_breaker: "dev_loss"
+  monitor_tie_mode: "min"
   save_period: 5
-  early_stop: 15
+  early_stop: 7
   save_dir: "saved"
   seed: 1
   max_grad_norm: 5.0

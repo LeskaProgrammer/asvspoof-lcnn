@@ -269,7 +269,7 @@ python train.py \
   -cn=lcnn_onebatch \
   paths.train_audio_dir="PATH_TO_LA_TRAIN_FLAC" \
   paths.train_protocol="PATH_TO_TRAIN_PROTOCOL" \
-  writer.run_name="lcnn_onebatch" \
+  writer.run_name="lcnn_smoke" \
   trainer.override=true
 ```
 
@@ -307,14 +307,15 @@ python train.py \
   paths.train_protocol="PATH_TO_TRAIN_PROTOCOL" \
   paths.dev_audio_dir="PATH_TO_LA_DEV_FLAC" \
   paths.dev_protocol="PATH_TO_DEV_PROTOCOL" \
-  writer.run_name="lcnn_fft_seed1"
+  writer.run_name="lcnn_balanced_seed1"
 ```
 
 Common Hydra overrides:
 
 ```bash
 dataloader.batch_size=4
-trainer.n_epochs=30
+trainer.n_epochs=20
+trainer.early_stop=7
 trainer.override=true
 writer.mode=offline
 ```
@@ -329,8 +330,9 @@ python train.py \
   paths.dev_audio_dir="PATH_TO_LA_DEV_FLAC" \
   paths.dev_protocol="PATH_TO_DEV_PROTOCOL" \
   dataloader.batch_size=4 \
-  trainer.n_epochs=30 \
-  writer.run_name="lcnn_fft_seed1" \
+  trainer.n_epochs=20 \
+  trainer.early_stop=7 \
+  writer.run_name="lcnn_balanced_seed1" \
   trainer.override=true
 ```
 
@@ -342,11 +344,13 @@ Checkpoints are saved by the template under:
 saved/<run_name>/
 ```
 
-The best checkpoint is selected by minimum development-set EER:
+The best checkpoint is saved as `model_best.pth` and selected by minimum development-set EER, with development loss as the tie-breaker:
 
 ```text
-min dev_EER
+min dev_EER, then min dev_loss
 ```
+
+With the default WandB writer, checkpoints are logged to the run files because `log_checkpoints` is enabled.
 
 ## Experiment tracking
 
@@ -377,7 +381,7 @@ After training, use the best checkpoint to generate scores for the complete eval
 python inference.py \
   paths.eval_audio_dir="PATH_TO_LA_EVAL_FLAC" \
   paths.eval_protocol="PATH_TO_EVAL_PROTOCOL" \
-  inferencer.from_pretrained="saved/lcnn_fft_seed1/model_best.pth" \
+  inferencer.from_pretrained="saved/lcnn_balanced_seed1/model_best.pth" \
   inferencer.output_filename="HSE_USERNAME.csv"
 ```
 

@@ -49,12 +49,19 @@ class Trainer(BaseTrainer):
             self._clip_grad_norm()
             self.optimizer.step()
 
+        if not isinstance(metrics, (list, tuple)):
+            metrics = (metrics,)
+
         batch_size = batch["labels"].shape[0]
         for loss_name in self.config.writer.loss_names:
-            metrics.update(loss_name, batch[loss_name].item(), n=batch_size)
+            value = batch[loss_name].item()
+            for metric_tracker in metrics:
+                metric_tracker.update(loss_name, value, n=batch_size)
 
         for met in metric_funcs:
-            metrics.update(met.name, self._to_float(met(**batch)), n=batch_size)
+            value = self._to_float(met(**batch))
+            for metric_tracker in metrics:
+                metric_tracker.update(met.name, value, n=batch_size)
         return batch
 
     def _evaluation_epoch(self, epoch, part, dataloader):
