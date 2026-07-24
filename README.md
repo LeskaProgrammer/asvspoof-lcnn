@@ -68,6 +68,7 @@ The main model components are:
 - Max-Feature-Map activations;
 - `1 × 1` and `3 × 3` convolutional blocks;
 - four max-pooling stages;
+- temporal adaptive average pooling to 24 frames;
 - a fully connected MFM layer;
 - dropout placed before the final Batch Normalization layer;
 - a two-class output layer.
@@ -314,8 +315,8 @@ Common Hydra overrides:
 
 ```bash
 dataloader.batch_size=4
-trainer.n_epochs=20
-trainer.early_stop=7
+trainer.n_epochs=15
+trainer.early_stop=5
 trainer.override=true
 writer.mode=offline
 ```
@@ -330,8 +331,8 @@ python train.py \
   paths.dev_audio_dir="PATH_TO_LA_DEV_FLAC" \
   paths.dev_protocol="PATH_TO_DEV_PROTOCOL" \
   dataloader.batch_size=4 \
-  trainer.n_epochs=20 \
-  trainer.early_stop=7 \
+  trainer.n_epochs=15 \
+  trainer.early_stop=5 \
   writer.run_name="lcnn_balanced_seed1" \
   trainer.override=true
 ```

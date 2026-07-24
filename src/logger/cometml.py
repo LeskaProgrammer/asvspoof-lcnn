@@ -37,46 +37,42 @@ class CometMLWriter:
             mode (str): if online, log data to the remote server. If
                 offline, log locally.
         """
-        try:
-            import comet_ml
+        import comet_ml
 
-            comet_ml.login()
+        comet_ml.login()
 
-            self.run_id = run_id
+        self.run_id = run_id
 
-            resume = False
-            if project_config["trainer"].get("resume_from") is not None:
-                resume = True
+        resume = False
+        if project_config["trainer"].get("resume_from") is not None:
+            resume = True
 
-            if resume:
-                if mode == "offline":
-                    exp_class = comet_ml.ExistingOfflineExperiment
-                else:
-                    exp_class = comet_ml.ExistingExperiment
-
-                self.exp = exp_class(experiment_key=self.run_id)
+        if resume:
+            if mode == "offline":
+                exp_class = comet_ml.ExistingOfflineExperiment
             else:
-                if mode == "offline":
-                    exp_class = comet_ml.OfflineExperiment
-                else:
-                    exp_class = comet_ml.Experiment
+                exp_class = comet_ml.ExistingExperiment
 
-                self.exp = exp_class(
-                    project_name=project_name,
-                    workspace=workspace,
-                    experiment_key=self.run_id,
-                    log_code=kwargs.get("log_code", False),
-                    log_graph=kwargs.get("log_graph", False),
-                    auto_metric_logging=kwargs.get("auto_metric_logging", False),
-                    auto_param_logging=kwargs.get("auto_param_logging", False),
-                )
-                self.exp.set_name(run_name)
-                self.exp.log_parameters(parameters=project_config)
+            self.exp = exp_class(experiment_key=self.run_id)
+        else:
+            if mode == "offline":
+                exp_class = comet_ml.OfflineExperiment
+            else:
+                exp_class = comet_ml.Experiment
 
-            self.comel_ml = comet_ml
+            self.exp = exp_class(
+                project_name=project_name,
+                workspace=workspace,
+                experiment_key=self.run_id,
+                log_code=kwargs.get("log_code", False),
+                log_graph=kwargs.get("log_graph", False),
+                auto_metric_logging=kwargs.get("auto_metric_logging", False),
+                auto_param_logging=kwargs.get("auto_param_logging", False),
+            )
+            self.exp.set_name(run_name)
+            self.exp.log_parameters(parameters=project_config)
 
-        except ImportError:
-            logger.warning("For use comet_ml install it via \n\t pip install comet_ml")
+        self.comel_ml = comet_ml
 
         self.step = 0
         # the mode is usually equal to the current partition name

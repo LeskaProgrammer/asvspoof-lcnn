@@ -54,11 +54,13 @@ class LCNN(nn.Module):
         input_frames=600,
         num_classes=2,
         dropout=0.75,
+        pooled_frames=24,
     ):
         super().__init__()
         self.input_freq_bins = input_freq_bins
         self.input_frames = input_frames
         self.num_classes = num_classes
+        self.pooled_frames = pooled_frames
 
         self.feature_extractor = nn.Sequential(
             MFMConv2d(1, 32, kernel_size=5, stride=1, padding=2),
@@ -83,8 +85,10 @@ class LCNN(nn.Module):
         )
 
         final_freq = self._pooled_size(input_freq_bins, num_pools=4)
-        final_time = self._pooled_size(input_frames, num_pools=4)
-        flatten_dim = 32 * final_freq * final_time
+        self.temporal_pool = nn.AdaptiveAvgPool2d(
+            output_size=(final_freq, pooled_frames)
+        )
+        flatten_dim = 32 * final_freq * pooled_frames
 
         self.embedding = MFMLinear(flatten_dim, 80)
         self.final_dropout = nn.Dropout(p=dropout)
@@ -101,6 +105,7 @@ class LCNN(nn.Module):
 
         batch_size = audio.shape[0]
         features = self.feature_extractor(audio)
+        features = self.temporal_pool(features)
         embedding = self.embedding(torch.flatten(features, start_dim=1))
         embedding = self.final_batch_norm(self.final_dropout(embedding))
         logits = self.classifier(embedding)

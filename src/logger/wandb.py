@@ -37,27 +37,23 @@ class WandBWriter:
             mode (str): if online, log data to the remote server. If
                 offline, log locally.
         """
-        try:
-            import wandb
+        import wandb
 
-            wandb.login()
+        wandb.login()
 
-            self.run_id = run_id
+        self.run_id = run_id
 
-            wandb.init(
-                project=project_name,
-                entity=entity,
-                config=project_config,
-                name=run_name,
-                resume="allow",  # resume the run if run_id existed
-                id=self.run_id,
-                mode=mode,
-                save_code=kwargs.get("save_code", False),
-            )
-            self.wandb = wandb
-
-        except ImportError:
-            logger.warning("For use wandb install it via \n\t pip install wandb")
+        wandb.init(
+            project=project_name,
+            entity=entity,
+            config=project_config,
+            name=run_name,
+            resume="allow",
+            id=self.run_id,
+            mode=mode,
+            save_code=kwargs.get("save_code", False),
+        )
+        self.wandb = wandb
 
         self.step = 0
         # the mode is usually equal to the current partition name

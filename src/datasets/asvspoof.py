@@ -5,6 +5,7 @@ from pathlib import Path
 
 import torch
 import torch.nn.functional as F
+import soundfile as sf
 from torch.utils.data import Dataset
 
 SPOOF_LABEL = 0
@@ -180,11 +181,6 @@ class ASVSpoofDataset(Dataset):
             raise FileNotFoundError(f"Missing FLAC files: {details}")
 
     def _load_audio(self, path, utt_id):
-        try:
-            import soundfile as sf
-        except ImportError as error:
-            raise ImportError("Install soundfile to load ASVspoof FLAC files") from error
-
         waveform, sample_rate = sf.read(path, dtype="float32", always_2d=False)
         if sample_rate != self.sample_rate:
             raise ValueError(

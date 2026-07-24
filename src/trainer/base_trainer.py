@@ -28,7 +28,6 @@ class BaseTrainer:
         logger,
         writer,
         epoch_len=None,
-        skip_oom=True,
         batch_transforms=None,
     ):
         """
@@ -50,7 +49,6 @@ class BaseTrainer:
             epoch_len (int | None): number of steps in each epoch for
                 iteration-based training. If None, use epoch-based
                 training (len(dataloader)).
-            skip_oom (bool): skip batches with the OutOfMemory error.
             batch_transforms (dict[Callable] | None): transforms that
                 should be applied on the whole batch. Depend on the
                 tensor name.
@@ -61,7 +59,6 @@ class BaseTrainer:
         self.cfg_trainer = self.config.trainer
 
         self.device = device
-        self.skip_oom = skip_oom
 
         self.logger = logger
         self.log_step = config.trainer.get("log_step", 50)
@@ -225,18 +222,10 @@ class BaseTrainer:
         for batch_idx, batch in enumerate(
             tqdm(self.train_dataloader, desc="train", total=self.epoch_len)
         ):
-            try:
-                batch = self.process_batch(
-                    batch,
-                    metrics=(self.train_window_metrics, self.train_epoch_metrics),
-                )
-            except torch.cuda.OutOfMemoryError as e:
-                if self.skip_oom:
-                    self.logger.warning("OOM on batch. Skipping batch.")
-                    torch.cuda.empty_cache()  # free some memory
-                    continue
-                else:
-                    raise e
+            batch = self.process_batch(
+                batch,
+                metrics=(self.train_window_metrics, self.train_epoch_metrics),
+            )
 
             grad_norm = self._get_grad_norm()
             self.train_window_metrics.update("grad_norm", grad_norm)
@@ -323,23 +312,15 @@ class BaseTrainer:
         best = False
         stop_process = False
         if self.mnt_mode != "off":
-            try:
-                current_value = logs[self.mnt_metric]
-                if self.mnt_mode == "min":
-                    improved = current_value < self.mnt_best
-                elif self.mnt_mode == "max":
-                    improved = current_value > self.mnt_best
-                else:
-                    improved = False
-                if not improved and current_value == self.mnt_best:
-                    improved = self._monitor_tie_improved(logs)
-            except KeyError:
-                self.logger.warning(
-                    f"Warning: Metric '{self.mnt_metric}' is not found. "
-                    "Model performance monitoring is disabled."
-                )
-                self.mnt_mode = "off"
+            current_value = logs[self.mnt_metric]
+            if self.mnt_mode == "min":
+                improved = current_value < self.mnt_best
+            elif self.mnt_mode == "max":
+                improved = current_value > self.mnt_best
+            else:
                 improved = False
+            if not improved and current_value == self.mnt_best:
+                improved = self._monitor_tie_improved(logs)
 
             if improved:
                 self.mnt_best = logs[self.mnt_metric]
@@ -604,7 +585,4 @@ class BaseTrainer:
             self.model.load_state_dict(checkpoint)
 
     def _load_checkpoint(self, path):
-        try:
-            return torch.load(path, map_location=self.device, weights_only=False)
-        except TypeError:
-            return torch.load(path, map_location=self.device)
+        return torch.load(path, map_location=self.device, weights_only=False)
