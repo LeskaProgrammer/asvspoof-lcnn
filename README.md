@@ -68,7 +68,6 @@ The main model components are:
 - Max-Feature-Map activations;
 - `1 × 1` and `3 × 3` convolutional blocks;
 - four max-pooling stages;
-- temporal adaptive average pooling to 24 frames;
 - a fully connected MFM layer;
 - dropout placed before the final Batch Normalization layer;
 - a two-class output layer.
